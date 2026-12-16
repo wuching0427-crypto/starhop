@@ -12,3 +12,7 @@
 ## 遊玩
 
 直接開啟 `index.html`，或前往 GitHub Pages 上的線上版本。純 HTML + Canvas，不需要安裝任何東西。
+
+---
+
+由吳潔發明

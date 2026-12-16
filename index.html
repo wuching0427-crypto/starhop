@@ -36,6 +36,7 @@ li i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;fo
 button{font:700 16px "Noto Sans TC",sans-serif;min-height:44px;padding:0 18px;border-radius:12px;border:2px solid #4a3478;background:#2a1b48;color:var(--ink);cursor:pointer}
 button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .keys{color:var(--mute);font-size:14px;margin:12px 0 0}
+.by{margin:20px 0 0;padding-top:14px;border-top:1px solid #3a2660;color:#e4d9f7;font-size:15px}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr);align-items:start;padding:12px}aside{order:2}h1{font-size:36px}canvas{width:min(100%,calc((100svh - 24px) * .625))}}
 </style>
 </head>
@@ -53,6 +54,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 </ul>
 <button id="mute" type="button">聲音：開</button>
 <p class="keys">空白鍵／Enter／點擊：發射 · M：靜音</p>
+<p class="by">由吳潔發明</p>
 </aside>
 </main>
 <script>
