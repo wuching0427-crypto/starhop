@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星躍 Starhop</title>
+<meta name="claude:search" content="星躍 Starhop 是一款單鍵街機小遊戲：小光靈繞著有表情的星球公轉，點一下就沿切線飛出，被下一顆星球的引力圈捕獲。貼著切線切入可拿「完美」連擊，沿途收集星星，會移動與會崩塌的星球讓難度逐步上升。深紫夜空、粉彩星球與發光拖尾的手機休閒遊戲，類似一鍵跳躍、軌道彈射類作品。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a1030;--ink:#f6efff;--mute:#b9a9d6;--acc:#ffe066;--coral:#ff7a5c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;min-height:100svh}
+main{max-width:1000px;margin:0 auto;padding:16px;display:grid;gap:20px;grid-template-columns:minmax(0,auto) minmax(0,300px);justify-content:center;align-items:center;min-height:100svh}
+.stage{position:relative;display:flex;justify-content:center}
+canvas{display:block;width:min(100%,calc((100svh - 32px) * .625));aspect-ratio:10/16;border-radius:22px;box-shadow:0 0 0 2px #3a2660,0 24px 60px #0008;touch-action:none;cursor:pointer;background:#120a24}
+canvas:focus-visible{outline:3px solid var(--acc);outline-offset:4px}
+h1{font:700 48px/1.05 Fredoka,"Noto Sans TC",sans-serif;margin:0 0 6px}
+h1 span{display:block;font-size:20px;color:var(--mute);font-weight:500;margin-top:6px}
+.best{display:flex;gap:18px;margin:18px 0}
+.best div{background:#2a1b48;border-radius:14px;padding:10px 16px}
+.best b{display:block;font:700 30px/1.1 Fredoka,sans-serif;color:var(--acc)}
+.best small{color:var(--mute);font-size:13px}
+ul{padding:0;margin:0 0 18px;list-style:none;display:grid;gap:10px}
+li{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;color:#e4d9f7}
+li i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 14px Fredoka,sans-serif;font-style:normal;color:#1a1030}
+button{font:700 16px "Noto Sans TC",sans-serif;min-height:44px;padding:0 18px;border-radius:12px;border:2px solid #4a3478;background:#2a1b48;color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.keys{color:var(--mute);font-size:14px;margin:12px 0 0}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);align-items:start;padding:12px}aside{order:2}h1{font-size:36px}canvas{width:min(100%,calc((100svh - 24px) * .625))}}
+</style>
+</head>
+<body>
+<main>
+<div class="stage"><canvas id="g" tabindex="0" aria-label="星躍遊戲畫面，點擊或按空白鍵發射"></canvas></div>
+<aside>
+<h1>星躍<span>一鍵飛越星海</span></h1>
+<div class="best"><div><b id="bs">0</b><small>最佳分數</small></div><div><b id="bh">0</b><small>最遠星球</small></div></div>
+<ul>
+<li><i style="background:#ffe066">1</i><span>小光靈會繞著星球轉。點一下畫面（或按空白鍵），它就沿著切線飛出去。</span></li>
+<li><i style="background:#ff8a5c">2</i><span>飛進下一顆星球的虛線軌道就會被抓住。<b>貼著切線滑進去</b>算「完美」，連擊越長分數越高。</span></li>
+<li><i style="background:#7fd1ff">3</i><span>越往上越難：有左右漂移的星球，也有帶裂痕、落地 2 秒後就崩塌的星球。</span></li>
+<li><i style="background:#c8b6ff">4</i><span>跳過一顆星球直接飛到更遠的那顆，可以一次拿雙倍分。</span></li>
+</ul>
+<button id="mute" type="button">聲音：開</button>
+<p class="keys">空白鍵／Enter／點擊：發射 · M：靜音</p>
+</aside>
+</main>
+<script>
+{
+const cv=document.getElementById('g'),ctx=cv.getContext('2d');
+const W=400,H=640,TAU=Math.PI*2;
+const R=(a,b)=>a+Math.random()*(b-a);
+const COLS=['#ff8a5c','#ffc857','#7fd1ff','#c8b6ff','#ff6f91','#9ef0d6','#ffa8c5'];
+let sc=1;
+function fit(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);sc=cv.width/W}
+const ro=new ResizeObserver(fit);ro.observe(cv);
+
+let best=0,bestH=0,muted=false;
+try{best=+localStorage.getItem('starhop-best')||0;bestH=+localStorage.getItem('starhop-besth')||0;muted=localStorage.getItem('starhop-mute')==='1'}catch(e){}
+const bs=document.getElementById('bs'),bh=document.getElementById('bh'),mb=document.getElementById('mute');
+function showBest(){bs.textContent=best;bh.textContent=bestH;mb.textContent='聲音：'+(muted?'關':'開')}
+showBest();
+
+// audio
+let ac=null;
+function au(){if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume().catch(()=>{})}
+function tone(f,d,type,v,f2,delay){if(!ac||muted)return;const t0=ac.currentTime+(delay||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t0+d);g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(v||.12,t0+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+d);o.connect(g).connect(ac.destination);o.start(t0);o.stop(t0+d+.02)}
+const PENTA=[0,2,4,7,9,12,14,16,19,21,24,26,28,31];
+const note=i=>392*2**(PENTA[Math.min(i,PENTA.length-1)]/12);
+
+// background stars
+const bg=[...Array(110)].map(()=>({x:R(0,W),y:R(0,H),z:R(.05,.4),s:R(.6,1.8),tw:R(0,TAU)}));
+const neb=[{x:80,y:200,r:220,c:'255,122,92'},{x:330,y:480,r:260,c:'127,209,255'},{x:260,y:60,r:180,c:'200,182,255'}];
+
+let st='title',planets,stars,parts,trail,pops,pl,cam,t=0,score,hops,maxId,combo,maxCombo,perfects,shake=0,flash=0,overT=0,lastP,newBest=false,banner=null;
+
+function addPlanet(){
+  const n=planets.length;
+  const r=Math.max(18,R(20,38)-Math.min(n*.12,6));
+  const gap=R(150,195)+Math.min(n*1.8,55);
+  const y=lastP.y-gap;
+  let x,k=0;do{x=R(40+r,W-40-r);k++}while(Math.abs(x-lastP.x)<70&&k<20);
+  const mv=n>6&&Math.random()<Math.min(.15+n*.012,.5);
+  const dec=!mv&&n>12&&Math.random()<Math.min(.12+n*.008,.4);
+  const amp=mv?Math.min(R(30,75),Math.min(x-r-30,W-x-r-30)):0;
+  const p={id:n,x,y,bx:x,r,oR:r+24,c:COLS[n%COLS.length],mv,amp,ph:R(0,TAU),sp:R(.6,1.1),dec,dt:null,dead:false,ring:Math.random()<.22,blink:R(1,5),seed:Math.random()};
+  if(n>0&&Math.random()<.75){
+    const cnt=Math.random()<.45?3:1;
+    for(let i=0;i<cnt;i++){
+      const f=cnt===1?.5:.35+i*.15,off=R(-30,30);
+      const sx=lastP.x+(x-lastP.x)*f+off,sy=lastP.y+(y-lastP.y)*f;
+      stars.push({x:Math.max(20,Math.min(W-20,sx)),y:sy,got:false,ph:R(0,TAU)});
+    }
+  }
+  planets.push(p);lastP=p;
+}
+function gen(){while(lastP.y>cam-H*1.3)addPlanet()}
+
+function reset(){
+  planets=[];stars=[];parts=[];trail=[];pops=[];
+  const p0={id:0,x:W/2,y:470,bx:W/2,r:38,oR:62,c:'#ff8a5c',mv:false,amp:0,ph:0,sp:0,dec:false,dt:null,dead:false,ring:true,blink:2,seed:.3};
+  planets.push(p0);lastP=p0;
+  cam=p0.y-H*.68;
+  gen();
+  score=0;hops=0;maxId=0;combo=0;maxCombo=0;perfects=0;newBest=false;banner=null;
+  pl={s:'orbit',p:p0,a:-Math.PI/2,w:0,x:p0.x,y:p0.y-p0.oR,vx:0,vy:0,ft:0,from:null};
+  setSpin(1);
+}
+function spd(){return 210+Math.min(hops*3.5,130)}
+function setSpin(s){pl.w=s*spd()/pl.p.oR}
+function px(p){return p.mv?p.bx+p.amp*Math.sin(t*p.sp+p.ph):p.bx}
+function pvx(p){return p.mv?p.amp*p.sp*Math.cos(t*p.sp+p.ph):0}
+
+function burst(x,y,n,col,sp,life){for(let i=0;i<n;i++){const a=R(0,TAU),v=R(sp*.3,sp);parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:R(life*.5,life),L:life,c:col,s:R(1.5,3.5)})}}
+function pop(x,y,txt,col,big){pops.push({x,y,txt,col,l:1,big})}
+
+function launch(){
+  const p=pl.p,s=Math.sign(pl.w),ls=440;
+  pl.vx=s*-Math.sin(pl.a)*ls+pvx(p);pl.vy=s*Math.cos(pl.a)*ls;
+  pl.s='fly';pl.from=p;pl.ft=0;
+  tone(260,.18,'triangle',.08,620);
+  burst(pl.x,pl.y,8,'#fff6d6',120,.35);
+}
+function capture(p){
+  const dx=pl.x-p.x,dy=pl.y-p.y,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d;
+  const v=Math.hypot(pl.vx,pl.vy)||1,cr=ux*pl.vy-uy*pl.vx,tang=Math.abs(cr)/v;
+  pl.s='orbit';pl.p=p;pl.a=Math.atan2(dy,dx);
+  setSpin(cr>=0?1:-1);
+  if(p.dec&&p.dt===null)p.dt=2.2;
+  if(p.id>maxId){
+    const gain=p.id-maxId;maxId=p.id;hops+=gain;
+    const perfect=tang>.8;
+    if(perfect){combo++;perfects++;maxCombo=Math.max(maxCombo,combo)}else combo=0;
+    const pts=10*gain*(gain>1?2:1)+(perfect?5*combo:0);
+    score+=pts;
+    pop(pl.x,pl.y-14,'+'+pts,perfect?'#ffe066':'#fff',perfect);
+    if(perfect){pop(p.x,p.y-p.r-34,combo>1?'完美 ×'+combo:'完美',  '#ffe066',true);flash=.5;tone(note(combo+2),.35,'sine',.13);tone(note(combo+6),.4,'sine',.06,null,.06)}
+    else tone(note(2),.25,'triangle',.1);
+    if(gain>1){pop(p.x,p.y+p.r+40,'越級 ×'+gain,'#ff8a5c',true);tone(note(10),.4,'square',.04,null,.1)}
+    burst(pl.x,pl.y,perfect?22:10,perfect?'#ffe066':p.c,perfect?220:140,.6);
+    shake=Math.max(shake,perfect?5:2);
+    if(hops===10)banner={txt:'星球開始漂移了',l:2.2};
+    if(hops===15)banner={txt:'小心有裂痕的星球',l:2.2};
+  }else{tone(note(0),.2,'triangle',.07)}
+}
+function die(why){
+  st='over';overT=0;
+  burst(pl.x,pl.y,40,'#fff6d6',260,.9);burst(pl.x,pl.y,20,'#ff7a5c',180,.8);
+  shake=12;
+  tone(440,.7,'sawtooth',.06,90);tone(220,.9,'sine',.1,60,.05);
+  if(score>best){best=score;newBest=score>0}
+  if(hops>bestH)bestH=hops;
+  try{localStorage.setItem('starhop-best',best);localStorage.setItem('starhop-besth',bestH)}catch(e){}
+  showBest();
+}
+function crumble(p){
+  p.dead=true;
+  burst(p.x,p.y,36,p.c,200,1);burst(p.x,p.y,14,'#3a2660',140,1);
+  shake=Math.max(shake,8);tone(120,.5,'sawtooth',.07,50);
+  if(pl.s==='orbit'&&pl.p===p){
+    const s=Math.sign(pl.w),v=spd();
+    pl.vx=s*-Math.sin(pl.a)*v*1.3;pl.vy=s*Math.cos(pl.a)*v*1.3;pl.s='fly';pl.from=p;pl.ft=0;
+  }
+}
+
+function step(dt){
+  t+=dt;
+  for(const p of planets)p.x=px(p);
+  if(st==='title'){pl.a+=pl.w*dt;pl.x=pl.p.x+Math.cos(pl.a)*pl.p.oR;pl.y=pl.p.y+Math.sin(pl.a)*pl.p.oR}
+  if(st==='play'){
+    for(const p of planets)if(p.dt!==null&&!p.dead){p.dt-=dt;if(p.dt<=0)crumble(p)}
+    if(pl.s==='orbit'){
+      pl.a+=pl.w*dt;pl.x=pl.p.x+Math.cos(pl.a)*pl.p.oR;pl.y=pl.p.y+Math.sin(pl.a)*pl.p.oR;
+    }else{
+      pl.ft+=dt;
+      for(const p of planets){
+        if(p.dead||p===pl.from)continue;
+        const dx=p.x-pl.x,dy=p.y-pl.y,d2=dx*dx+dy*dy,d=Math.sqrt(d2);
+        if(d<p.oR*3&&d>p.oR){const a=Math.min(52000*p.r/d2,420);pl.vx+=dx/d*a*dt;pl.vy+=dy/d*a*dt}
+      }
+      pl.x+=pl.vx*dt;pl.y+=pl.vy*dt;
+      for(const p of planets){if(p.dead||p===pl.from)continue;if(Math.hypot(pl.x-p.x,pl.y-p.y)<p.oR){capture(p);break}}
+      if(pl.s==='fly'&&(pl.y>cam+H+30||pl.x<-30||pl.x>W+30||pl.y<cam-60||pl.ft>2.6))die();
+    }
+    for(const s of stars){if(!s.got&&Math.hypot(s.x-pl.x,s.y-pl.y)<20){s.got=true;score+=5;pop(s.x,s.y,'+5','#ffe066');burst(s.x,s.y,10,'#ffe066',140,.5);tone(note(9+(combo%4)),.15,'square',.035)}}
+    const target=(pl.s==='orbit'?pl.p.y:Math.min(pl.y,pl.from.y))-H*.68;
+    cam+=(target-cam)*Math.min(1,dt*(pl.s==='orbit'?3.2:1.2));
+    gen();
+    planets=planets.filter(p=>p.y-cam<H+200||p===pl.p);
+    stars=stars.filter(s=>s.y-cam<H+60);
+  }
+  if(st==='over')overT+=dt;
+  if(st!=='over'||overT<.05){trail.push({x:pl.x,y:pl.y});if(trail.length>22)trail.shift()}
+  else if(trail.length)trail.shift();
+  for(const q of parts){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=.96;q.vy*=.96;q.l-=dt}
+  parts=parts.filter(q=>q.l>0);
+  for(const q of pops){q.l-=dt*.9;q.y-=dt*34}
+  pops=pops.filter(q=>q.l>0);
+  if(banner){banner.l-=dt;if(banner.l<=0)banner=null}
+  shake*=Math.pow(.02,dt);flash=Math.max(0,flash-dt*1.6);
+}
+
+function star5(x,y,r,rot){ctx.beginPath();for(let i=0;i<10;i++){const a=rot+i*Math.PI/5-Math.PI/2,rr=i%2?r*.45:r;ctx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}ctx.closePath()}
+
+function drawPlanet(p){
+  const y=p.y-cam;if(y<-120||y>H+120)return;
+  let x=p.x,jit=0;
+  if(p.dt!==null&&!p.dead){jit=(2.2-p.dt)*2.2;x+=R(-jit,jit)}
+  const yy=y+(jit?R(-jit,jit):0),r=p.r,cur=pl&&pl.p===p&&pl.s==='orbit';
+  if(p.mv){ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=2;ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(p.bx-p.amp,y);ctx.lineTo(p.bx+p.amp,y);ctx.stroke()}
+  ctx.setLineDash([3,9]);ctx.lineWidth=2;ctx.strokeStyle=cur?'rgba(255,255,255,.4)':'rgba(255,255,255,.16)';
+  ctx.beginPath();ctx.arc(x,yy,p.oR,0,TAU);ctx.stroke();ctx.setLineDash([]);
+  if(p.ring){ctx.save();ctx.translate(x,yy);ctx.rotate(-.35);ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(0,0,r*1.55,r*.42,0,Math.PI,TAU);ctx.stroke();ctx.restore()}
+  const g=ctx.createRadialGradient(x,yy,r*.6,x,yy,r*1.9);g.addColorStop(0,p.c+'55');g.addColorStop(1,p.c+'00');ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,yy,r*1.9,0,TAU);ctx.fill();
+  ctx.save();ctx.beginPath();ctx.arc(x,yy,r,0,TAU);ctx.clip();
+  ctx.fillStyle=p.c;ctx.fillRect(x-r,yy-r,r*2,r*2);
+  ctx.fillStyle='rgba(40,10,60,.22)';ctx.beginPath();ctx.arc(x+r*.45,yy+r*.45,r*1.05,0,TAU);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.18)';for(let i=0;i<3;i++){const a=p.seed*9+i*2.1;ctx.beginPath();ctx.arc(x+Math.cos(a)*r*.55,yy+Math.sin(a)*r*.55,r*(.12+i*.04),0,TAU);ctx.fill()}
+  if(p.dec){ctx.strokeStyle='rgba(40,10,60,.6)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-r*.9,yy-r*.2);ctx.lineTo(x-r*.3,yy+r*.05);ctx.lineTo(x-r*.1,yy-r*.35);ctx.lineTo(x+r*.4,yy-r*.2);ctx.moveTo(x+r*.2,yy+r*.9);ctx.lineTo(x+r*.05,yy+r*.45);ctx.lineTo(x+r*.45,yy+r*.3);ctx.stroke()}
+  ctx.restore();
+  ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.ellipse(x-r*.42,yy-r*.48,r*.2,r*.11,-.6,0,TAU);ctx.fill();
+  if(p.ring){ctx.save();ctx.translate(x,yy);ctx.rotate(-.35);ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(0,0,r*1.55,r*.42,0,0,Math.PI);ctx.stroke();ctx.restore()}
+  // face
+  const lx=pl?pl.x-x:0,ly=pl?pl.y-yy:0,ld=Math.hypot(lx,ly)||1,ex=lx/ld*r*.06,ey=ly/ld*r*.06;
+  const worried=p.dt!==null&&!p.dead,blink=(t+p.blink)%4<.12;
+  ctx.fillStyle='#2a1238';
+  for(const s of[-1,1]){const fx=x+s*r*.3+ex,fy=yy-r*.02+ey;if(blink){ctx.fillRect(fx-r*.09,fy-1,r*.18,2.5)}else{ctx.beginPath();ctx.arc(fx,fy,r*.085+(worried?1:0),0,TAU);ctx.fill()}}
+  ctx.fillStyle='rgba(255,90,120,.35)';for(const s of[-1,1]){ctx.beginPath();ctx.ellipse(x+s*r*.5,yy+r*.2,r*.12,r*.07,0,0,TAU);ctx.fill()}
+  ctx.strokeStyle='#2a1238';ctx.lineWidth=2;ctx.lineCap='round';ctx.beginPath();
+  if(worried){ctx.arc(x+ex,yy+r*.3+ey,r*.09,0,TAU);ctx.stroke()}
+  else if(cur){ctx.arc(x+ex,yy+r*.14+ey,r*.16,.15*Math.PI,.85*Math.PI);ctx.stroke()}
+  else{ctx.arc(x+ex,yy+r*.18+ey,r*.1,.2*Math.PI,.8*Math.PI);ctx.stroke()}
+  if(worried){ctx.fillStyle='#fff';ctx.font='700 14px Fredoka,sans-serif';ctx.textAlign='center';ctx.fillText(p.dt.toFixed(1),x,yy-r-8)}
+}
+
+function drawPlayer(){
+  if(st==='over'&&overT>.05)return;
+  const x=pl.x,y=pl.y-cam;
+  const g=ctx.createRadialGradient(x,y,2,x,y,26);g.addColorStop(0,'rgba(255,240,180,.75)');g.addColorStop(1,'rgba(255,224,102,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,26,0,TAU);ctx.fill();
+  ctx.fillStyle='#fff6d6';ctx.beginPath();ctx.arc(x,y,9,0,TAU);ctx.fill();
+  let dx,dy;if(pl.s==='fly'){dx=pl.vx;dy=pl.vy}else{const s=Math.sign(pl.w)||1;dx=-Math.sin(pl.a)*s;dy=Math.cos(pl.a)*s}
+  const d=Math.hypot(dx,dy)||1;dx/=d;dy/=d;
+  ctx.fillStyle='#2a1238';for(const s of[-1,1]){ctx.beginPath();ctx.arc(x+dx*3.5-dy*s*3.4,y+dy*3.5+dx*s*3.4,1.7,0,TAU);ctx.fill()}
+}
+
+function draw(){
+  ctx.setTransform(sc,0,0,sc,0,0);
+  ctx.fillStyle='#1a1030';ctx.fillRect(0,0,W,H);
+  for(const n of neb){const yy=((n.y-cam*.05)%(H+400)+H+400)%(H+400)-200,g=ctx.createRadialGradient(n.x,yy,0,n.x,yy,n.r);g.addColorStop(0,`rgba(${n.c},.13)`);g.addColorStop(1,`rgba(${n.c},0)`);ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+  for(const s of bg){const yy=((s.y-cam*s.z)%H+H)%H;ctx.globalAlpha=.35+.35*Math.sin(t*2+s.tw);ctx.fillStyle='#fff';ctx.fillRect(s.x,yy,s.s,s.s)}
+  ctx.globalAlpha=1;
+  const sx=R(-shake,shake),sy=R(-shake,shake);
+  ctx.setTransform(sc,0,0,sc,sx*sc,sy*sc);
+  for(const p of planets)if(!p.dead)drawPlanet(p);
+  for(const s of stars){if(s.got)continue;const y=s.y-cam,b=Math.sin(t*3+s.ph)*3;ctx.fillStyle='rgba(255,224,102,.18)';ctx.beginPath();ctx.arc(s.x,y+b,14,0,TAU);ctx.fill();ctx.fillStyle='#ffe066';star5(s.x,y+b,8,t*1.5+s.ph);ctx.fill()}
+  if(trail.length>1){ctx.lineCap='round';for(let i=1;i<trail.length;i++){const a=i/trail.length;ctx.strokeStyle=`rgba(255,224,102,${a*.7})`;ctx.lineWidth=a*9;ctx.beginPath();ctx.moveTo(trail[i-1].x,trail[i-1].y-cam);ctx.lineTo(trail[i].x,trail[i].y-cam);ctx.stroke()}}
+  for(const q of parts){ctx.globalAlpha=Math.max(0,q.l/q.L);ctx.fillStyle=q.c;ctx.beginPath();ctx.arc(q.x,q.y-cam,q.s,0,TAU);ctx.fill()}
+  ctx.globalAlpha=1;
+  drawPlayer();
+  ctx.textAlign='center';
+  for(const q of pops){ctx.globalAlpha=Math.min(1,q.l*2);ctx.fillStyle=q.col;ctx.font=`700 ${q.big?24:17}px Fredoka,"Noto Sans TC",sans-serif`;ctx.fillText(q.txt,q.x,q.y-cam)}
+  ctx.globalAlpha=1;
+  ctx.setTransform(sc,0,0,sc,0,0);
+  if(flash>0){ctx.fillStyle=`rgba(255,224,102,${flash*.15})`;ctx.fillRect(0,0,W,H)}
+  if(st==='play'){
+    ctx.fillStyle='#fff';ctx.font='700 46px Fredoka,sans-serif';ctx.fillText(score,W/2,62);
+    ctx.font='500 14px "Noto Sans TC",sans-serif';ctx.fillStyle='#b9a9d6';ctx.fillText('第 '+hops+' 顆星球',W/2,86);
+    if(combo>1){ctx.fillStyle='#ffe066';ctx.font='700 18px Fredoka,"Noto Sans TC",sans-serif';ctx.fillText('連擊 ×'+combo,W/2,112)}
+    if(banner){ctx.globalAlpha=Math.min(1,banner.l*2,(2.2-banner.l)*4);ctx.fillStyle='rgba(26,16,48,.75)';ctx.fillRect(0,H*.4-24,W,44);ctx.fillStyle='#ff8a5c';ctx.font='700 18px "Noto Sans TC",sans-serif';ctx.fillText(banner.txt,W/2,H*.4+5);ctx.globalAlpha=1}
+  }
+  if(st==='title'){
+    ctx.fillStyle='#fff';ctx.font='900 64px "Noto Sans TC",sans-serif';ctx.fillText('星躍',W/2,150);
+    ctx.font='700 22px Fredoka,sans-serif';ctx.fillStyle='#ffe066';ctx.fillText('S T A R H O P',W/2,184);
+    ctx.globalAlpha=.6+.4*Math.sin(t*4);ctx.fillStyle='#fff';ctx.font='700 18px "Noto Sans TC",sans-serif';ctx.fillText('點一下開始',W/2,H-70);ctx.globalAlpha=1;
+    if(best>0){ctx.fillStyle='#b9a9d6';ctx.font='500 14px "Noto Sans TC",sans-serif';ctx.fillText('最佳 '+best,W/2,H-42)}
+  }
+  if(st==='over'){
+    const a=Math.min(1,overT*2);
+    ctx.fillStyle=`rgba(18,10,36,${a*.78})`;ctx.fillRect(0,0,W,H);
+    ctx.globalAlpha=a;
+    ctx.fillStyle='#fff';ctx.font='900 36px "Noto Sans TC",sans-serif';ctx.fillText('墜入星海',W/2,170);
+    ctx.fillStyle='#ffe066';ctx.font='700 84px Fredoka,sans-serif';ctx.fillText(score,W/2,270);
+    if(newBest){ctx.fillStyle='#ff8a5c';ctx.font='700 20px "Noto Sans TC",sans-serif';ctx.fillText('新紀錄！',W/2,306)}
+    else{ctx.fillStyle='#b9a9d6';ctx.font='500 16px "Noto Sans TC",sans-serif';ctx.fillText('最佳 '+best,W/2,306)}
+    const rows=[['星球',hops],['完美',perfects],['最長連擊',maxCombo]];
+    rows.forEach((r,i)=>{const x=W/2+(i-1)*112;ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(x-48,350,96,72);ctx.fillStyle='#fff';ctx.font='700 30px Fredoka,sans-serif';ctx.fillText(r[1],x,390);ctx.fillStyle='#b9a9d6';ctx.font='500 13px "Noto Sans TC",sans-serif';ctx.fillText(r[0],x,410)});
+    if(overT>.7){ctx.globalAlpha=a*(.6+.4*Math.sin(t*4));ctx.fillStyle='#fff';ctx.font='700 18px "Noto Sans TC",sans-serif';ctx.fillText('點一下再飛一次',W/2,500)}
+    ctx.globalAlpha=1;
+  }
+}
+
+let last=performance.now();
+function loop(now){const dt=Math.min((now-last)/1000,1/30);last=now;step(dt);draw();requestAnimationFrame(loop)}
+
+function act(){
+  au();
+  if(st==='title'){st='play';tone(note(4),.2,'sine',.1);tone(note(7),.25,'sine',.08,null,.08);return}
+  if(st==='play'){if(pl.s==='orbit')launch();return}
+  if(st==='over'&&overT>.7){reset();st='play';tone(note(4),.2,'sine',.1)}
+}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();cv.focus({preventScroll:true});act()});
+addEventListener('keydown',e=>{
+  if(e.code==='Space'||e.code==='Enter'){if(e.target===mb)return;e.preventDefault();if(!e.repeat)act()}
+  if(e.code==='KeyM')toggleMute();
+});
+function toggleMute(){muted=!muted;try{localStorage.setItem('starhop-mute',muted?'1':'0')}catch(e){}showBest()}
+mb.addEventListener('click',()=>{au();toggleMute()});
+
+reset();fit();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
